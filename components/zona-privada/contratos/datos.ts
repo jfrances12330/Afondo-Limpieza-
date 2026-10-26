@@ -5,7 +5,6 @@
 
 export type Periodicidad = 'Anual' | 'Semestral' | 'Cuatrimestral';
 export type Respuesta = '24' | '48';
-export type Pago = 'unica' | 'intervencion' | 'domiciliacion';
 
 export const INTERVENCIONES: Record<Periodicidad, number> = { Anual: 1, Semestral: 2, Cuatrimestral: 3 };
 
@@ -26,8 +25,6 @@ export interface Contrato {
   periodicidad: Periodicidad;
   respuesta: Respuesta;
   precioUnitario: number;   // € sin IVA por intervención
-  pago: Pago;
-  iban: string;
   firmaPrestador?: string;  // dataURL PNG
   firmaCliente?: string;
 }
@@ -55,11 +52,23 @@ export const fechaLarga = (iso: string) => {
   return `${d} de ${meses[m - 1]} de ${y}`;
 };
 
-export const PAGOS: { id: Pago; titulo: string; texto: string }[] = [
-  { id: 'unica', titulo: 'Cuota única anual', texto: 'A la firma del contrato.' },
-  { id: 'intervencion', titulo: 'Cuota por intervención', texto: 'Tras la realización de cada servicio y entrega del certificado.' },
-  { id: 'domiciliacion', titulo: 'Domiciliación mensual / trimestral', texto: 'Mediante recibo bancario.' },
-];
+// Forma de pago única (Jaime, audio del 26-oct-2026): «poner solamente una
+// modalidad: 60 % con la firma del contrato de mantenimiento y el otro 40 % en
+// el momento en que se realiza el mantenimiento». Sustituye a las tres opciones
+// de la plantilla (cuota única / por intervención / domiciliación).
+export const PAGO_FIRMA = 0.6;
+export const pagoFraccionado = (c: Contrato) => {
+  const { total } = importes(c);
+  const firma = Math.round(total * PAGO_FIRMA * 100) / 100;
+  return { firma, mantenimiento: Math.round((total - firma) * 100) / 100 };
+};
+export const PAGO_TEXTO = {
+  firma: '60 % a la firma del contrato de mantenimiento',
+  mantenimiento: '40 % restante en el momento de realizar el mantenimiento',
+};
+
+// IBAN de Afondo, fijo en todos los contratos (Jaime, 26-oct-2026).
+export const IBAN_AFONDO = 'ES13 0182 5319 7400 0061 5110';
 
 // ── Cláusulas ─────────────────────────────────────────────────────────
 // Bloques: 'h' título de cláusula, 'sub' subtítulo, 'p' párrafo, 'li' viñeta

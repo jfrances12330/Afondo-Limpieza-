@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Contrato, Parte, Periodicidad, Respuesta, INTERVENCIONES, PAGOS, importes, eur,
+  Contrato, Parte, Periodicidad, Respuesta, INTERVENCIONES, importes, eur,
+  pagoFraccionado, PAGO_TEXTO, IBAN_AFONDO,
 } from './datos';
 import FirmaPad from './FirmaPad';
 
@@ -38,8 +39,6 @@ const nuevo = (): Contrato => ({
   periodicidad: 'Semestral',
   respuesta: '24',
   precioUnitario: 0,
-  pago: 'intervencion',
-  iban: '',
 });
 
 // ── Piezas de formulario ──
@@ -96,6 +95,7 @@ const ContratosTool: React.FC = () => {
   const setCl = (k: keyof Parte, v: string) => { setC((p) => ({ ...p, cliente: { ...p.cliente, [k]: v } })); setPdf(null); };
 
   const { n, base, iva, total } = useMemo(() => importes(c), [c]);
+  const fr = useMemo(() => pagoFraccionado(c), [c]);
 
   const faltan = [
     !c.prestador.nombre && 'nombre de Afondo', !c.prestador.nif && 'NIF de Afondo',
@@ -231,20 +231,11 @@ const ContratosTool: React.FC = () => {
         </Tarjeta>
 
         <Tarjeta n={5} titulo="Forma de pago">
-          <div className="space-y-2">
-            {PAGOS.map((p) => (
-              <button key={p.id} type="button" onClick={() => set('pago', p.id)} aria-pressed={c.pago === p.id}
-                className={`flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors ${c.pago === p.id ? 'border-brand bg-brand-soft/70 ring-1 ring-brand' : 'border-line bg-white hover:border-ink/25'}`}>
-                <span className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-2 ${c.pago === p.id ? 'border-brand' : 'border-line'}`}>
-                  {c.pago === p.id && <span className="h-2 w-2 rounded-full bg-brand"></span>}
-                </span>
-                <span><span className="block text-[14.5px] font-medium">{p.titulo}</span><span className="block text-[13px] text-muted">{p.texto}</span></span>
-              </button>
-            ))}
-            <div className="pt-2">
-              <Campo label="IBAN (si procede)" value={c.iban} onChange={(v) => set('iban', v.toUpperCase())} placeholder="ES00 0000 0000 0000 0000 0000" full />
-            </div>
-          </div>
+          <dl className="overflow-hidden rounded-lg border border-line text-[14px]">
+            <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted">{PAGO_TEXTO.firma}</dt><dd className="tnum shrink-0 font-medium">{eur(fr.firma)}</dd></div>
+            <div className="flex justify-between gap-3 border-t border-line px-4 py-2.5"><dt className="text-muted">{PAGO_TEXTO.mantenimiento}</dt><dd className="tnum shrink-0 font-medium">{eur(fr.mantenimiento)}</dd></div>
+          </dl>
+          <p className="mt-3 text-[13px] text-muted">IBAN para el pago: <span className="block whitespace-nowrap font-mono text-ink">{IBAN_AFONDO}</span></p>
         </Tarjeta>
 
         <Tarjeta n={6} titulo="Firmas (opcional)">

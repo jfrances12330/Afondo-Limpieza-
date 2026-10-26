@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import {
   Contrato, Bloque, clausulasAntesDelPrecio, clausulaDuracion, CONFORMIDAD,
-  PAGOS, importes, eur, fechaLarga,
+  importes, eur, fechaLarga, pagoFraccionado, PAGO_TEXTO, IBAN_AFONDO,
 } from './datos';
 
 // Mismo registro visual que el certificado de Jaime (violeta + oro, fondo blanco).
@@ -141,21 +141,17 @@ export function generarContratoPDF(c: Contrato): Blob {
   // ── Modalidad de pago ──
   salto(30);
   fuente(true, 9.8, INK); pdf.text('Modalidad de Pago', M, y); y += 5;
-  rico([{ s: 'El pago del importe contratado se fraccionará y satisfará según la opción seleccionada:' }], M, ANCHO);
+  rico([{ s: 'El importe total anual se abonará de la siguiente forma:' }], M, ANCHO);
   y += 1;
-  PAGOS.forEach((p) => {
+  const fr = pagoFraccionado(c);
+  ([[PAGO_TEXTO.firma, fr.firma], [PAGO_TEXTO.mantenimiento, fr.mantenimiento]] as [string, number][]).forEach(([t, v]) => {
     salto(6);
-    pdf.setDrawColor(...INK); pdf.setLineWidth(0.3); pdf.rect(M + 1, y - 3.2, 3.6, 3.6);
-    if (c.pago === p.id) {
-      pdf.setDrawColor(...BRAND); pdf.setLineWidth(0.7);
-      pdf.line(M + 1.6, y - 1.4, M + 2.6, y - 0.2); pdf.line(M + 2.6, y - 0.2, M + 4.2, y - 2.8);
-      pdf.setLineWidth(0.3);
-    }
-    const yy = y; rico([{ s: p.titulo + ':', b: true }, { s: p.texto }], M + 7, ANCHO - 7); if (y === yy) y += 4.6;
+    pdf.setFillColor(...BRAND); pdf.circle(M + 2.6, y - 1.3, 0.9, 'F');
+    const yy = y; rico([{ s: t + ': ' }, { s: eur(v), b: true }], M + 7, ANCHO - 7); if (y === yy) y += 4.6;
   });
   y += 2; salto(10);
-  fuente(true, 9.3, INK); pdf.text('Datos Bancarios para el Pago (si procede):', M, y); y += 5;
-  fuente(false, 9.5, INK); pdf.text(`IBAN  ${c.iban || 'ES__ ____ ____ ____ ____ ____'}`, M + 3, y); y += 6;
+  fuente(true, 9.3, INK); pdf.text('Datos Bancarios para el Pago:', M, y); y += 5;
+  fuente(false, 9.5, INK); pdf.text(`IBAN  ${IBAN_AFONDO}`, M + 3, y); y += 6;
 
   clausulaDuracion.forEach(bloque);
 
