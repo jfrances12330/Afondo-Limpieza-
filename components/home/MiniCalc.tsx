@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import * as T from '../tarifa';
 
 /**
  * Presupuesto instantáneo de la portada (restyling oct-2026, v3).
- * Usa la MISMA tarifa que components/Calculadora.tsx con sus valores por defecto
- * (conducto 2 m vertical + 3 m horizontal, turbina estándar de acceso fácil,
- * estado normal, sin plan anual). Si cambia la tarifa allí, se cambia aquí.
+ * Usa la MISMA tarifa que components/Calculadora.tsx (components/tarifa.ts) con sus valores por defecto
+ * (conducto 2 m vertical + 3 m horizontal, turbina 10/10 de acceso fácil,
+ * estado normal, sin plan anual).
  * «Continuar» abre la calculadora completa con lo elegido (?c&t&d&f).
  */
-const BASE = 150, POR_FILTRO = 67, CONDUCTO_DEF = 2 * 26 + 3 * 18, TURBINA_DEF = 420;
+const CONDUCTO_DEF = 2 * T.CONDUCTO_VERTICAL + 3 * T.CONDUCTO_HORIZONTAL;
+const TURBINA_DEF = T.turbinaBase(T.TURBINA_POR_DEFECTO, false);
 
 // Número que rueda hasta el valor nuevo
 const useRueda = (valor: number) => {
@@ -55,9 +57,9 @@ const MiniCalc: React.FC = () => {
   const lineas = useMemo(() => {
     const l: { k: string; label: string; v: number }[] = [];
     if (!c && !t && !d) return l;
-    l.push({ k: 'b', label: 'Desplazamiento y materiales', v: BASE });
-    if (c) l.push({ k: 'c', label: `Campana · ${f} filtros`, v: f * POR_FILTRO });
-    if (t) l.push({ k: 't', label: 'Turbina estándar', v: TURBINA_DEF });
+    l.push({ k: 'b', label: 'Desplazamiento y materiales', v: T.FIJO });
+    if (c) l.push({ k: 'c', label: `Campana · ${f} filtros`, v: Math.round(T.campanaBase(f) + f * T.POR_FILTRO_LIMPIEZA) });
+    if (t) l.push({ k: 't', label: 'Turbina (10/10, estimada)', v: TURBINA_DEF });
     if (d) l.push({ k: 'd', label: 'Conductos · 5 m', v: CONDUCTO_DEF });
     return l;
   }, [c, t, d, f]);
@@ -122,7 +124,7 @@ const MiniCalc: React.FC = () => {
 
         <div className="flex items-center justify-between gap-4 bg-ink px-5 py-4 text-white">
           <div>
-            <p className="font-mono text-[10.5px] text-white/55">Inversión Estimada</p>
+            <p className="font-mono text-[10.5px] text-white/55">Inversión estimada · sin IVA</p>
             <p className="tnum text-[2.1rem] font-semibold leading-none tracking-[-0.03em]">
               {rueda}<span className="ml-0.5 text-[1.1rem] text-[#9fb0ff]">€</span>
             </p>

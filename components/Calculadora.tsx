@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { jsPDF } from 'jspdf';
+import * as T from './tarifa';
 
 interface CalculadoraProps {
   onBack: () => void;
@@ -8,7 +9,6 @@ interface CalculadoraProps {
 
 type Step = 0 | 1 | 2 | 3 | 4;
 type HoodType = 'mural' | 'central';
-type TurbineSize = 'pequeña' | 'estándar' | 'industrial';
 type Accessibility = 'fácil' | 'media' | 'difícil';
 
 const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
@@ -33,9 +33,11 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
   const [ductsVertical, setDuctsVertical] = useState(2);
   const [ductsHorizontal, setDuctsHorizontal] = useState(3);
   const [registers, setRegisters] = useState(0);
+  const [newRegisters, setNewRegisters] = useState(0);
 
   // Paso 3: Turbina
-  const [turbineSize, setTurbineSize] = useState<TurbineSize>('estándar');
+  const [turbineModel, setTurbineModel] = useState<string>('');
+  const [turbine400, setTurbine400] = useState(false);
   const [accessibility, setAccessibility] = useState<Accessibility>('fácil');
 
   // Paso 4: Estado y Plan
@@ -46,7 +48,8 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
 
   // Cálculos dinámicos
   const campanaMeters = filters * 0.5;
-  const estimatedHours = filters * 1;
+
+  const turbineLabel = turbineModel ? `${turbineModel}${turbine400 ? ' 400º 2h' : ''}` : 'modelo por confirmar';
 
   const budgetRef = useMemo(() =>
     `AFO-${new Date().getFullYear()}${(new Date().getMonth() + 1).toString().padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -59,31 +62,31 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
       return;
     }
 
-    let subtotal = 150; // Base fija por desplazamiento y materiales
+    // Tarifa de Jaime (components/tarifa.ts). «Grasa crítica» = su nivel 3 (×1,4) en campana y turbina;
+    // en la turbina manda el nivel más alto entre acceso y suciedad (en a3 nunca se multiplican los dos).
+    const nivelSuciedad = state === 'muy-sucio' ? T.NIVEL[3] : T.NIVEL[1];
+    const nivelAcceso = { fácil: T.NIVEL[1], media: T.NIVEL[2], difícil: T.NIVEL[3] }[accessibility];
+    let subtotal = T.FIJO;
 
     if (includeHood) {
-      subtotal += filters * 67; // 67€ por sección de 0.5m (que incluye campana + filtro)
+      subtotal += T.campanaBase(filters) * nivelSuciedad + filters * T.POR_FILTRO_LIMPIEZA;
     }
 
     if (includeDucts) {
-      subtotal += ductsHorizontal * 18;
-      subtotal += ductsVertical * 26;
-      subtotal += registers * 30;
+      subtotal += ductsHorizontal * T.CONDUCTO_HORIZONTAL;
+      subtotal += ductsVertical * T.CONDUCTO_VERTICAL;
+      subtotal += registers * T.REGISTRO_LIMPIEZA;
+      subtotal += newRegisters * T.REGISTRO_NUEVO;
     }
 
     if (includeTurbine) {
-      const turbinePrices = { pequeña: 360, estándar: 420, industrial: 780 };
-      let turbineCost = turbinePrices[turbineSize];
-      const accessMultipliers = { fácil: 1, media: 1.2, difícil: 1.4 };
-      turbineCost *= accessMultipliers[accessibility];
-      subtotal += turbineCost;
+      subtotal += T.turbinaBase(turbineModel || T.TURBINA_POR_DEFECTO, turbine400) * Math.max(nivelAcceso, nivelSuciedad);
     }
 
-    if (state === 'muy-sucio') subtotal *= 1.25;
-    if (recurring) subtotal *= 0.85;
+    if (recurring) subtotal *= 1 - T.DTO_PLAN_ANUAL;
 
     setTotal(Math.round(subtotal));
-  }, [includeHood, includeTurbine, includeDucts, filters, ductsVertical, ductsHorizontal, registers, turbineSize, accessibility, state, recurring]);
+  }, [includeHood, includeTurbine, includeDucts, filters, ductsVertical, ductsHorizontal, registers, newRegisters, turbineModel, turbine400, accessibility, state, recurring]);
 
   const handleNext = () => {
     if (step === 0) {
@@ -174,12 +177,12 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
       // lineItem("Registros Técnicos:", `${registers} unidades`); // Removed as per new step 2
     }
     if (includeTurbine) {
-      lineItem("Limpieza Turbina:", `SÍ (${turbineSize.toUpperCase()})`);
+      lineItem("Limpieza Turbina:", `SÍ (${turbineLabel})`);
       // lineItem("Caudal Turbina:", `${turbineSize.toUpperCase()} (${getTurbineDescription(turbineSize)})`); // Removed as per new step 3
       // lineItem("Accesibilidad:", accessibility.toUpperCase()); // Removed as per new step 3
     }
 
-    lineItem("Estado Suciedad:", state === 'muy-sucio' ? "GRASA CRÍTICA (+25%)" : "NORMAL");
+    lineItem("Estado Suciedad:", state === 'muy-sucio' ? "GRASA CRÍTICA" : "NORMAL");
     lineItem("Plan Mantenimiento:", recurring ? "SÍ (-15%)" : "NO");
 
     // Total
@@ -189,7 +192,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
     doc.setFontSize(16);
     doc.setFont("helvetica", "bold");
     doc.text("TOTAL ESTIMADO:", 30, y + 13);
-    doc.text(`${total} EUR`, 140, y + 13);
+    doc.text(`${total} EUR + IVA`, 125, y + 13);
 
     // Footer note
     doc.setFontSize(8);
@@ -203,7 +206,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
   const shareWhatsApp = () => {
     let services = "";
     if (includeHood) services += `✅ Campana (${filters} filtros)\n`;
-    if (includeTurbine) services += `✅ Turbina (${turbineSize.toUpperCase()})\n`;
+    if (includeTurbine) services += `✅ Turbina (${turbineLabel})\n`;
     if (includeDucts) services += `✅ Conductos (${ductsVertical + ductsHorizontal}m)\n`;
 
     const msg = `¡Hola Afondo! 👋 He generado un presupuesto online: *${budgetRef}*\n\n` +
@@ -211,19 +214,10 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
       `📊 *DETALLE:*\n` +
       `- *Estado:* ${state === 'muy-sucio' ? '❌ GRASA CRÍTICA' : '✅ Normal'}\n` +
       `- *Plan Anual:* ${recurring ? 'SÍ (15% dto)' : 'No'}\n\n` +
-      `💰 *INVERSIÓN ESTIMADA: ${total}€*\n` +
+      `💰 *INVERSIÓN ESTIMADA: ${total}€ + IVA*\n` +
       `-----------------------------------\n` +
       `¿Cuándo podríais venir a verlo?`;
     window.open(`https://wa.me/34622064101?text=${encodeURIComponent(msg)}`, '_blank');
-  };
-
-  const getTurbineDescription = (size: TurbineSize) => {
-    switch (size) {
-      case 'pequeña': return "<1.500 m³/h";
-      case 'estándar': return "1.500-4.500 m³/h";
-      case 'industrial': return ">4.500 m³/h";
-      default: return "";
-    }
   };
 
   const getAccessDescription = (acc: Accessibility) => {
@@ -334,8 +328,8 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                       <p className="tnum mt-1 text-[1.25rem] font-semibold">{campanaMeters}m</p>
                     </div>
                     <div className="border-l border-line bg-mist px-4 py-3">
-                      <p className={lbl}>Tiempo Estimado</p>
-                      <p className="tnum mt-1 text-[1.25rem] font-semibold">{estimatedHours}h</p>
+                      <p className={lbl}>Filtros a limpiar</p>
+                      <p className="tnum mt-1 text-[1.25rem] font-semibold">{filters} uds</p>
                     </div>
                   </div>
                 </div>
@@ -382,6 +376,21 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                       <button onClick={() => setRegisters(registers + 1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-line font-medium hover:bg-mist">+</button>
                     </div>
                   </div>
+
+                  <div className="flex items-center justify-between gap-4 rounded-lg border border-line p-4">
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-[22px] text-brand">add_box</span>
+                      <div>
+                        <h4 className="text-[14.5px] font-medium">Registros que hay que abrir</h4>
+                        <p className="text-[12.5px] text-muted">Si el conducto no tiene por dónde limpiarse</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => setNewRegisters(Math.max(0, newRegisters - 1))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-line font-medium hover:bg-mist">-</button>
+                      <span className="tnum min-w-[24px] text-center text-[1.2rem] font-semibold">{newRegisters}</span>
+                      <button onClick={() => setNewRegisters(newRegisters + 1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-line font-medium hover:bg-mist">+</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -393,16 +402,32 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                 <p className="mb-7 text-[15px] text-muted">Motor y complejidad de acceso.</p>
 
                 <div className="mb-8">
-                  <label className={`${lbl} mb-3`}>Capacidad de Extracción (Caudal)</label>
-                  <div className="mb-3 grid grid-cols-3 gap-2 md:gap-3">
-                    {(['pequeña', 'estándar', 'industrial'] as TurbineSize[]).map((size) => (
-                      <button key={size} onClick={() => setTurbineSize(size)} aria-pressed={turbineSize === size} className={`${opt(turbineSize === size)} flex flex-col items-center p-3 text-center md:p-4`}>
-                        <span className="material-symbols-outlined mb-1 text-[20px] text-brand">cyclone</span>
-                        <span className="block text-[13.5px] font-medium capitalize">{size}</span>
-                        <p className="tnum mt-0.5 font-mono text-[10.5px] text-muted">{getTurbineDescription(size)}</p>
-                      </button>
+                  <label htmlFor="modelo-turbina" className={`${lbl} mb-3`}>Modelo de la turbina (viene en su chapa)</label>
+                  <select
+                    id="modelo-turbina"
+                    value={turbineModel}
+                    onChange={(e) => { setTurbineModel(e.target.value); if (!T.TURBINAS.find((t) => t.id === e.target.value)?.horas400) setTurbine400(false); }}
+                    className="mb-3 w-full rounded-lg border border-line bg-white px-4 py-3 text-[14.5px] font-medium text-ink focus:border-brand focus:outline-none"
+                  >
+                    <option value="">No lo sé (se estima como una 10/10, la más habitual)</option>
+                    {T.TURBINAS.map((t) => (
+                      <option key={t.id} value={t.id}>{t.nombre}</option>
                     ))}
-                  </div>
+                  </select>
+                  {(!turbineModel || T.TURBINAS.find((t) => t.id === turbineModel)?.horas400) && (
+                    <button
+                      type="button"
+                      onClick={() => setTurbine400(!turbine400)}
+                      aria-pressed={turbine400}
+                      className={`${opt(turbine400)} mb-3 flex w-full items-center gap-3 px-4 py-3 text-left`}
+                    >
+                      <span className="material-symbols-outlined text-[20px] text-brand">{turbine400 ? 'check_box' : 'check_box_outline_blank'}</span>
+                      <span>
+                        <span className="block text-[14px] font-medium">Turbina de humos 400 ºC / 2 h</span>
+                        <span className="block text-[12.5px] text-muted">Horno de leña, brasa o pizzería</span>
+                      </span>
+                    </button>
+                  )}
                   <div className="flex gap-2.5 rounded-lg bg-mist p-3.5">
                     <span className="material-symbols-outlined shrink-0 text-[18px] text-brand">info</span>
                     <p className="text-[12.5px] leading-relaxed text-ink-3">
@@ -491,7 +516,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                       </div>
                       {recurring && (
                         <div className="absolute right-0 top-0 rounded-bl-md bg-brand px-2 py-0.5 font-mono text-[10px] text-white">
-                          AHORRAS {Math.round(total / 0.85 * 0.15)}€
+                          AHORRAS {Math.round(total / (1 - T.DTO_PLAN_ANUAL) * T.DTO_PLAN_ANUAL)}€
                         </div>
                       )}
                     </div>
@@ -507,7 +532,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                   {/* Total */}
                   <div className="mt-auto rounded-xl bg-ink p-5 text-white md:p-6">
                     <div className="mb-5 flex items-end justify-between">
-                      <span className="font-mono text-[11.5px] text-white/60">TOTAL ESTIMADO</span>
+                      <span className="font-mono text-[11.5px] text-white/60">TOTAL ESTIMADO · SIN IVA</span>
                       <div className="flex items-baseline gap-1">
                         <span className="tnum text-[2.75rem] font-semibold leading-none tracking-[-0.03em]">{total}</span>
                         <span className="text-[1.4rem] font-semibold text-[#9fb0ff]">€</span>
@@ -536,7 +561,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
               <div className="flex-1 md:hidden">
                 {step < 4 ? (
                   <div className="flex flex-col leading-tight">
-                    <span className="font-mono text-[10.5px] text-muted">Inversión Actual:</span>
+                    <span className="font-mono text-[10.5px] text-muted">Inversión (sin IVA):</span>
                     <span className="tnum text-[1.4rem] font-semibold leading-none text-ink">{total}<span className="ml-0.5 text-[15px]">€</span></span>
                   </div>
                 ) : (
@@ -574,7 +599,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
         <aside className="hidden rounded-xl border border-line bg-white p-5 shadow-card md:sticky md:top-6 md:block">
           {step < 4 && (
             <div className="flex flex-col">
-              <span className="mb-1.5 font-mono text-[11.5px] text-muted">Inversión Estimada</span>
+              <span className="mb-1.5 font-mono text-[11.5px] text-muted">Inversión estimada · sin IVA</span>
               <p className="tnum text-[2.5rem] font-semibold leading-none tracking-[-0.03em] text-ink">{total}€</p>
             </div>
           )}
