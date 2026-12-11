@@ -57,7 +57,7 @@ const MiniCalc: React.FC = () => {
   const lineas = useMemo(() => {
     const l: { k: string; label: string; v: number }[] = [];
     if (!c && !t && !d) return l;
-    l.push({ k: 'b', label: 'Desplazamiento y materiales', v: T.FIJO });
+    l.push({ k: 'b', label: 'Desplazamiento (desde) y materiales', v: T.FIJO });
     if (c) l.push({ k: 'c', label: `Campana · ${f} filtros`, v: Math.round(T.campanaBase(f) + f * T.POR_FILTRO_LIMPIEZA) });
     if (t) l.push({ k: 't', label: 'Turbina (10/10, estimada)', v: TURBINA_DEF });
     if (d) l.push({ k: 'd', label: 'Conductos · 5 m', v: CONDUCTO_DEF });

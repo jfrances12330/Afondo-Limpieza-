@@ -11,6 +11,18 @@ export const DESPLAZAMIENTO = 60;
 export const MATERIALES = 50;
 export const FIJO = DESPLAZAMIENTO + MATERIALES;
 
+/**
+ * Desplazamiento por kilómetros (Jorge, 11-dic-2026: «por kilómetros de distancia»).
+ * Los 60 € cubren hasta KM_INCLUIDOS (solo ida, por carretera desde San Vicente); a partir de ahí,
+ * EUR_KM por cada km recorrido de más, ida y vuelta.
+ * 0,30 €/km sale de su único presupuesto lejano en a3 (Jumilla, 93 km: 100 € por viaje → (100-60)/((93-25)×2) ≈ 0,29).
+ * Hasta dic-2026 cobraba lo mismo a Jávea o Dénia que a Alicante. Si Jaime quiere otro €/km, se cambia AQUÍ.
+ */
+export const KM_INCLUIDOS = 25;
+export const EUR_KM = 0.3;
+export const desplazamiento = (kmIda: number) =>
+  Math.round(DESPLAZAMIENTO + Math.max(0, kmIda - KM_INCLUIDOS) * 2 * EUR_KM);
+
 /** Campana: su tabla por nº de filtros (1 → 60, 2 → 120, desde 3 → 53 €/filtro). */
 export const campanaBase = (filtros: number) => (filtros <= 2 ? 60 * filtros : 53 * filtros);
 /** Limpieza de cada filtro, aparte (7 €/ud en todos sus presupuestos). */

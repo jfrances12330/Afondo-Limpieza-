@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { jsPDF } from 'jspdf';
 import * as T from './tarifa';
+import { MUNICIPIOS } from './distancias';
 
 interface CalculadoraProps {
   onBack: () => void;
@@ -24,6 +25,12 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
   const [includeHood, setIncludeHood] = useState(qBool('c', true));
   const [includeTurbine, setIncludeTurbine] = useState(qBool('t', true));
   const [includeDucts, setIncludeDucts] = useState(qBool('d', false));
+
+  // Dónde está el local: el desplazamiento va por km desde San Vicente
+  const [municipio, setMunicipio] = useState('');
+  const [kmOtro, setKmOtro] = useState(0);
+  const kmIda = municipio === 'otro' ? kmOtro : (MUNICIPIOS.find((m) => m.n === municipio)?.km ?? 0);
+  const precioDesplazamiento = T.desplazamiento(kmIda);
 
   // Paso 1: Campana y Filtros
   const [type, setType] = useState<HoodType>('mural');
@@ -66,7 +73,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
     // en la turbina manda el nivel más alto entre acceso y suciedad (en a3 nunca se multiplican los dos).
     const nivelSuciedad = state === 'muy-sucio' ? T.NIVEL[3] : T.NIVEL[1];
     const nivelAcceso = { fácil: T.NIVEL[1], media: T.NIVEL[2], difícil: T.NIVEL[3] }[accessibility];
-    let subtotal = T.FIJO;
+    let subtotal = precioDesplazamiento + T.MATERIALES;
 
     if (includeHood) {
       subtotal += T.campanaBase(filters) * nivelSuciedad + filters * T.POR_FILTRO_LIMPIEZA;
@@ -86,7 +93,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
     if (recurring) subtotal *= 1 - T.DTO_PLAN_ANUAL;
 
     setTotal(Math.round(subtotal));
-  }, [includeHood, includeTurbine, includeDucts, filters, ductsVertical, ductsHorizontal, registers, newRegisters, turbineModel, turbine400, accessibility, state, recurring]);
+  }, [includeHood, includeTurbine, includeDucts, filters, ductsVertical, ductsHorizontal, registers, newRegisters, turbineModel, turbine400, accessibility, state, recurring, precioDesplazamiento]);
 
   const handleNext = () => {
     if (step === 0) {
@@ -163,6 +170,8 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
       y += 8;
     };
 
+    lineItem("Localidad:", municipio === 'otro' ? `${kmOtro} km desde San Vicente` : (municipio || "sin indicar"));
+    lineItem("Desplazamiento:", `${precioDesplazamiento} EUR`);
     if (includeHood) {
       lineItem("Limpieza Campana:", "SÍ");
       lineItem("- Secciones (Filtros):", `${filters} uds (${campanaMeters}m)`);
@@ -210,6 +219,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
     if (includeDucts) services += `✅ Conductos (${ductsVertical + ductsHorizontal}m)\n`;
 
     const msg = `¡Hola Afondo! 👋 He generado un presupuesto online: *${budgetRef}*\n\n` +
+      `📍 *Localidad:* ${municipio === 'otro' ? `${kmOtro} km desde San Vicente` : (municipio || 'sin indicar')} (desplazamiento ${precioDesplazamiento}€)\n\n` +
       `🛠️ *SERVICIOS SOLICITADOS:*\n${services}\n` +
       `📊 *DETALLE:*\n` +
       `- *Estado:* ${state === 'muy-sucio' ? '❌ GRASA CRÍTICA' : '✅ Normal'}\n` +
@@ -305,6 +315,40 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                       </span>
                     </button>
                   ))}
+                </div>
+
+                <div className="mt-6">
+                  <label htmlFor="municipio" className={`${lbl} mb-3`}>¿Dónde está el local?</label>
+                  <select
+                    id="municipio"
+                    value={municipio}
+                    onChange={(e) => setMunicipio(e.target.value)}
+                    className="w-full rounded-lg border border-line bg-white px-4 py-3 text-[14.5px] font-medium text-ink focus:border-brand focus:outline-none"
+                  >
+                    <option value="">Elige el municipio</option>
+                    {MUNICIPIOS.map((m) => (
+                      <option key={m.n} value={m.n}>{m.n}</option>
+                    ))}
+                    <option value="otro">Otro (fuera de la provincia)</option>
+                  </select>
+                  {municipio === 'otro' && (
+                    <div className="mt-3 flex items-center gap-3">
+                      <input
+                        type="number" min={0} max={400} inputMode="numeric"
+                        value={kmOtro || ''}
+                        onChange={(e) => setKmOtro(Math.max(0, Math.min(400, Number(e.target.value) || 0)))}
+                        placeholder="km"
+                        aria-label="Kilómetros desde San Vicente del Raspeig"
+                        className="w-28 rounded-lg border border-line bg-white px-4 py-3 text-[14.5px] font-medium text-ink focus:border-brand focus:outline-none"
+                      />
+                      <span className="text-[13px] text-muted">km por carretera desde San Vicente del Raspeig</span>
+                    </div>
+                  )}
+                  <p className="mt-2.5 text-[12.5px] text-muted">
+                    Desplazamiento: <span className="tnum font-medium text-ink">{precioDesplazamiento} €</span>
+                    {kmIda > 0 && <> · {Math.round(kmIda)} km desde San Vicente del Raspeig</>}
+                    {kmIda <= T.KM_INCLUIDOS && <> (incluido hasta {T.KM_INCLUIDOS} km)</>}
+                  </p>
                 </div>
               </div>
             )}
