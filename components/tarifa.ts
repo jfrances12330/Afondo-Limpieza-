@@ -6,22 +6,24 @@
  * Análisis completo: vault clientes/afondo-limpieza/2026-12-11-patron-precios-a3.md
  */
 
-/** Desplazamiento (60 € desde oct-2026; antes 50) + pequeños materiales (50 €): van en casi todos sus presupuestos. */
-export const DESPLAZAMIENTO = 60;
-export const MATERIALES = 50;
-export const FIJO = DESPLAZAMIENTO + MATERIALES;
-
 /**
- * Desplazamiento por kilómetros (Jorge, 11-dic-2026: «por kilómetros de distancia»).
- * Los 60 € cubren hasta KM_INCLUIDOS (solo ida, por carretera desde San Vicente); a partir de ahí,
- * EUR_KM por cada km recorrido de más, ida y vuelta.
- * 0,30 €/km sale de su único presupuesto lejano en a3 (Jumilla, 93 km: 100 € por viaje → (100-60)/((93-25)×2) ≈ 0,29).
- * Hasta dic-2026 cobraba lo mismo a Jávea o Dénia que a Alicante. Si Jaime quiere otro €/km, se cambia AQUÍ.
+ * Desplazamiento por TIEMPO de los dos (Jorge, 11 y 13-dic-2026; Jaime decía 65 € de mínimo):
+ *   EUR_HORA_VIAJE por hora de coche, ida y vuelta, + EUR_KM por km (gasoil y furgoneta), con un MÍNIMO de 70 €.
+ * El mínimo cubre hasta unos 30 min por trayecto (Alicante, San Juan, Elche…). Ejemplos: Benidorm ~89 €,
+ * Calpe ~121 €, Teulada ~130 €, Dénia ~165 €, Jávea ~190 € (Jávea con +20 min sobre el mapa).
+ * Hasta dic-2026 cobraba 60 € también a Jávea o Dénia. Si Jaime quiere otros números, se cambian AQUÍ.
  */
-export const KM_INCLUIDOS = 25;
+export const DESPLAZAMIENTO_MINIMO = 70;
+export const EUR_HORA_VIAJE = 45;
 export const EUR_KM = 0.3;
-export const desplazamiento = (kmIda: number) =>
-  Math.round(DESPLAZAMIENTO + Math.max(0, kmIda - KM_INCLUIDOS) * 2 * EUR_KM);
+/** Pequeños materiales (50 €): van en casi todos sus presupuestos. */
+export const MATERIALES = 50;
+/** Lo mínimo que lleva cualquier presupuesto (la mini de la portada lo enseña como «desde»). */
+export const FIJO = DESPLAZAMIENTO_MINIMO + MATERIALES;
+/** Km por carretera de ida → minutos de ida estimados (para «Otro»: unos 80 km/h de media por carretera). */
+export const minutosEstimados = (kmIda: number) => Math.round((kmIda / 80) * 60);
+export const desplazamiento = (kmIda: number, minIda: number) =>
+  Math.max(DESPLAZAMIENTO_MINIMO, Math.round(((2 * minIda) / 60) * EUR_HORA_VIAJE + 2 * kmIda * EUR_KM));
 
 /** Campana: su tabla por nº de filtros (1 → 60, 2 → 120, desde 3 → 53 €/filtro). */
 export const campanaBase = (filtros: number) => (filtros <= 2 ? 60 * filtros : 53 * filtros);

@@ -29,8 +29,18 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
   // Dónde está el local: el desplazamiento va por km desde San Vicente
   const [municipio, setMunicipio] = useState('');
   const [kmOtro, setKmOtro] = useState(0);
-  const kmIda = municipio === 'otro' ? kmOtro : (MUNICIPIOS.find((m) => m.n === municipio)?.km ?? 0);
-  const precioDesplazamiento = T.desplazamiento(kmIda);
+  const muni = MUNICIPIOS.find((m) => m.n === municipio);
+  const kmIda = municipio === 'otro' ? kmOtro : (muni?.km ?? 0);
+  const minIda = municipio === 'otro' ? T.minutosEstimados(kmOtro) : (muni?.min ?? 0);
+  const precioDesplazamiento = T.desplazamiento(kmIda, minIda);
+
+  // Datos del cliente: con ellos el presupuesto le llega a Jaime por correo (Jorge, 11 y 13-dic-2026)
+  const [cliNombre, setCliNombre] = useState('');
+  const [cliTelefono, setCliTelefono] = useState('');
+  const [cliDireccion, setCliDireccion] = useState('');
+  const [envio, setEnvio] = useState<'no' | 'enviando' | 'ok' | 'error'>('no');
+  const telefonoValido = cliTelefono.replace(/\D/g, '').length >= 9;
+  const puedeEnviar = cliNombre.trim().length >= 2 && telefonoValido;
 
   // Paso 1: Campana y Filtros
   const [type, setType] = useState<HoodType>('mural');
@@ -62,38 +72,70 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
     `AFO-${new Date().getFullYear()}${(new Date().getMonth() + 1).toString().padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`,
     []);
 
-  // Lógica de cálculo técnica
-  useEffect(() => {
-    if (!includeHood && !includeTurbine && !includeDucts) {
-      setTotal(0);
-      return;
-    }
+  // Lógica de cálculo técnica. Devuelve también el desglose, que es lo que le llega a Jaime por correo.
+  const desglose = useMemo(() => {
+    const lineas: { concepto: string; eur: number }[] = [];
+    if (!includeHood && !includeTurbine && !includeDucts) return { lineas, total: 0 };
 
     // Tarifa de Jaime (components/tarifa.ts). «Grasa crítica» = su nivel 3 (×1,4) en campana y turbina;
     // en la turbina manda el nivel más alto entre acceso y suciedad (en a3 nunca se multiplican los dos).
     const nivelSuciedad = state === 'muy-sucio' ? T.NIVEL[3] : T.NIVEL[1];
     const nivelAcceso = { fácil: T.NIVEL[1], media: T.NIVEL[2], difícil: T.NIVEL[3] }[accessibility];
-    let subtotal = precioDesplazamiento + T.MATERIALES;
+    const lugar = municipio === 'otro' ? `${kmOtro} km` : (municipio || 'sin indicar');
+    lineas.push({ concepto: `Desplazamiento (${lugar}${minIda ? `, ~${minIda} min de ida` : ''})`, eur: precioDesplazamiento });
+    lineas.push({ concepto: 'Pequeños materiales', eur: T.MATERIALES });
 
     if (includeHood) {
-      subtotal += T.campanaBase(filters) * nivelSuciedad + filters * T.POR_FILTRO_LIMPIEZA;
+      lineas.push({ concepto: `Campana, ${filters} filtros${nivelSuciedad > 1 ? ' (grasa crítica ×1,4)' : ''}`, eur: T.campanaBase(filters) * nivelSuciedad });
+      lineas.push({ concepto: `Limpieza de filtros (${filters} × ${T.POR_FILTRO_LIMPIEZA} €)`, eur: filters * T.POR_FILTRO_LIMPIEZA });
     }
 
     if (includeDucts) {
-      subtotal += ductsHorizontal * T.CONDUCTO_HORIZONTAL;
-      subtotal += ductsVertical * T.CONDUCTO_VERTICAL;
-      subtotal += registers * T.REGISTRO_LIMPIEZA;
-      subtotal += newRegisters * T.REGISTRO_NUEVO;
+      if (ductsHorizontal) lineas.push({ concepto: `Conducto horizontal (${ductsHorizontal} m × ${T.CONDUCTO_HORIZONTAL} €)`, eur: ductsHorizontal * T.CONDUCTO_HORIZONTAL });
+      if (ductsVertical) lineas.push({ concepto: `Conducto vertical (${ductsVertical} m × ${T.CONDUCTO_VERTICAL} €)`, eur: ductsVertical * T.CONDUCTO_VERTICAL });
+      if (registers) lineas.push({ concepto: `Limpieza de registros (${registers} × ${T.REGISTRO_LIMPIEZA} €)`, eur: registers * T.REGISTRO_LIMPIEZA });
+      if (newRegisters) lineas.push({ concepto: `Registros nuevos (${newRegisters} × ${T.REGISTRO_NUEVO} €)`, eur: newRegisters * T.REGISTRO_NUEVO });
     }
 
     if (includeTurbine) {
-      subtotal += T.turbinaBase(turbineModel || T.TURBINA_POR_DEFECTO, turbine400) * Math.max(nivelAcceso, nivelSuciedad);
+      const nivel = Math.max(nivelAcceso, nivelSuciedad);
+      lineas.push({
+        concepto: `Turbina ${turbineModel ? `${turbineModel}${turbine400 ? ' 400 ºC / 2 h' : ''}` : `sin modelo (estimada como ${T.TURBINA_POR_DEFECTO})`}${nivel > 1 ? ` (×${String(nivel).replace('.', ',')})` : ''}`,
+        eur: T.turbinaBase(turbineModel || T.TURBINA_POR_DEFECTO, turbine400) * nivel,
+      });
     }
 
-    if (recurring) subtotal *= 1 - T.DTO_PLAN_ANUAL;
+    let subtotal = lineas.reduce((s, l) => s + l.eur, 0);
+    if (recurring) {
+      lineas.push({ concepto: `Plan anual (−${Math.round(T.DTO_PLAN_ANUAL * 100)} %)`, eur: -subtotal * T.DTO_PLAN_ANUAL });
+      subtotal *= 1 - T.DTO_PLAN_ANUAL;
+    }
+    return { lineas: lineas.map((l) => ({ ...l, eur: Math.round(l.eur * 100) / 100 })), total: Math.round(subtotal) };
+  }, [includeHood, includeTurbine, includeDucts, filters, ductsVertical, ductsHorizontal, registers, newRegisters, turbineModel, turbine400, accessibility, state, recurring, precioDesplazamiento, municipio, kmOtro, minIda]);
 
-    setTotal(Math.round(subtotal));
-  }, [includeHood, includeTurbine, includeDucts, filters, ductsVertical, ductsHorizontal, registers, newRegisters, turbineModel, turbine400, accessibility, state, recurring, precioDesplazamiento]);
+  useEffect(() => { setTotal(desglose.total); setEnvio('no'); }, [desglose]);
+
+  // El presupuesto le llega a Jaime por correo (public/presupuesto.php → afondolimpiezadecampanas@gmail.com)
+  const enviarAJaime = async (via: 'boton' | 'whatsapp') => {
+    if (via === 'boton') setEnvio('enviando');
+    try {
+      const r = await fetch('/presupuesto.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ref: budgetRef, via,
+          nombre: cliNombre, telefono: cliTelefono, direccion: cliDireccion,
+          localidad: municipio === 'otro' ? `Otro (${kmOtro} km desde San Vicente)` : (municipio || 'sin indicar'),
+          lineas: desglose.lineas, total: desglose.total,
+        }),
+        keepalive: true,
+      });
+      const ok = r.ok && (await r.json().catch(() => null))?.ok === true;
+      if (via === 'boton') setEnvio(ok ? 'ok' : 'error');
+    } catch {
+      if (via === 'boton') setEnvio('error');
+    }
+  };
 
   const handleNext = () => {
     if (step === 0) {
@@ -213,6 +255,7 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
   };
 
   const shareWhatsApp = () => {
+    enviarAJaime('whatsapp');
     let services = "";
     if (includeHood) services += `✅ Campana (${filters} filtros)\n`;
     if (includeTurbine) services += `✅ Turbina (${turbineLabel})\n`;
@@ -346,8 +389,8 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                   )}
                   <p className="mt-2.5 text-[12.5px] text-muted">
                     Desplazamiento: <span className="tnum font-medium text-ink">{precioDesplazamiento} €</span>
-                    {kmIda > 0 && <> · {Math.round(kmIda)} km desde San Vicente del Raspeig</>}
-                    {kmIda <= T.KM_INCLUIDOS && <> (incluido hasta {T.KM_INCLUIDOS} km)</>}
+                    {kmIda > 0 && <> · {Math.round(kmIda)} km y ~{minIda} min desde San Vicente del Raspeig</>}
+                    {precioDesplazamiento === T.DESPLAZAMIENTO_MINIMO && <> (mínimo)</>}
                   </p>
                 </div>
               </div>
@@ -571,6 +614,30 @@ const Calculadora: React.FC<CalculadoraProps> = ({ onBack }) => {
                         <p className="text-[12.5px] text-muted">Válido para Sanidad y Seguros.</p>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Datos para que Afondo reciba el presupuesto y llame */}
+                  <div className="rounded-lg border border-line p-4 md:p-5">
+                    <p className={`${lbl} mb-3`}>¿A quién llamamos?</p>
+                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                      <input value={cliNombre} onChange={(e) => setCliNombre(e.target.value)} placeholder="Nombre o negocio" autoComplete="name" maxLength={120}
+                        aria-label="Nombre o negocio" className="rounded-lg border border-line bg-white px-4 py-3 text-[14.5px] text-ink focus:border-brand focus:outline-none" />
+                      <input value={cliTelefono} onChange={(e) => setCliTelefono(e.target.value)} placeholder="Teléfono" type="tel" inputMode="tel" autoComplete="tel" maxLength={30}
+                        aria-label="Teléfono" className="rounded-lg border border-line bg-white px-4 py-3 text-[14.5px] text-ink focus:border-brand focus:outline-none" />
+                      <input value={cliDireccion} onChange={(e) => setCliDireccion(e.target.value)} placeholder="Dirección del local" autoComplete="street-address" maxLength={200}
+                        aria-label="Dirección del local" className="rounded-lg border border-line bg-white px-4 py-3 text-[14.5px] text-ink focus:border-brand focus:outline-none md:col-span-2" />
+                    </div>
+                    <button
+                      onClick={() => enviarAJaime('boton')}
+                      disabled={!puedeEnviar || envio === 'enviando' || envio === 'ok'}
+                      className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand text-[14px] font-semibold text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">{envio === 'ok' ? 'check_circle' : 'send'}</span>
+                      {envio === 'enviando' ? 'Enviando…' : envio === 'ok' ? 'Enviado: te llamamos' : 'Enviar presupuesto a Afondo'}
+                    </button>
+                    {envio === 'error' && (
+                      <p className="mt-2 text-[12.5px] text-[#b91c1c]">No se ha podido enviar. Escríbenos por WhatsApp con el botón de abajo.</p>
+                    )}
                   </div>
 
                   {/* Total */}
